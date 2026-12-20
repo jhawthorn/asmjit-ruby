@@ -370,7 +370,7 @@ void x86_assembler_mark(void *data) {
 static const rb_data_type_t base_emitter_type = {
     .wrap_struct_name = "AsmJIT::BaseEmitter",
     .function = {
-        .dmark = NULL,
+        .dmark = x86_assembler_mark,
         .dfree = x86_assembler_free,
         .dsize = NULL,
     },

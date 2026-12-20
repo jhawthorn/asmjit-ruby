@@ -161,4 +161,15 @@ class TestAsmJIT < AsmJitTest
     end
     assert_equal "AsmJIT error: InvalidInstruction: add 1, 2", ex.message
   end
+
+  def test_assembler_keeps_code_holder_alive
+    assemblers = 10.times.map { AsmJIT::CodeHolder.new.assembler }
+    GC.start
+
+    assemblers.each do |assembler|
+      assert_raises AsmJIT::Error do
+        assembler.add 1, 2
+      end
+    end
+  end
 end
