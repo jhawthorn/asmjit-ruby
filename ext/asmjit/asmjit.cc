@@ -1,4 +1,4 @@
-#include <asmjit/asmjit.h>
+#include <asmjit/x86.h>
 
 #include <iostream>
 using namespace std;
@@ -21,7 +21,7 @@ static JitRuntime jit_runtime;
 
 class RubyErrorHandler : public ErrorHandler {
     public:
-        void handleError(Error err, const char* message, BaseEmitter* origin) override {
+        void handle_error(Error err, const char* message, BaseEmitter* origin) override {
             rb_raise(rb_eAsmJITError, "AsmJIT error: %s", message);
         }
 };
@@ -40,7 +40,7 @@ class RubyLogger : public Logger {
                 string = rb_str_new(data, size);
             }
             rb_funcall(obj, rb_intern("<<"), 1, string);
-            return kErrorOk;
+            return Error::kOk;
         }
 };
 
@@ -71,7 +71,7 @@ VALUE code_holder_alloc(VALUE self) {
     CodeHolderWrapper *wrapper = static_cast<CodeHolderWrapper *>(xmalloc(sizeof(CodeHolderWrapper)));
     wrapper->code = new CodeHolder();
     wrapper->logger = NULL;
-    wrapper->code->setErrorHandler(&rubyErrorHandler);
+    wrapper->code->set_error_handler(&rubyErrorHandler);
 
     return TypedData_Wrap_Struct(self, &code_holder_type, wrapper);
 }
@@ -81,14 +81,14 @@ VALUE code_holder_set_logger(VALUE self, VALUE object) {
     TypedData_Get_Struct(self, CodeHolderWrapper, &code_holder_type, wrapper);
 
     if (wrapper->logger) {
-        wrapper->code->resetLogger();
+        wrapper->code->reset_logger();
         delete wrapper->logger;
     }
 
     if (RTEST(object)) {
         wrapper->logger = new RubyLogger(object);
-        wrapper->logger->setFlags(FormatFlags::kHexImms);
-        wrapper->code->setLogger(wrapper->logger);
+        wrapper->logger->set_flags(FormatFlags::kHexImms);
+        wrapper->code->set_logger(wrapper->logger);
     }
 
     return object;
@@ -156,7 +156,7 @@ VALUE code_holder_binary(VALUE self) {
 
     CodeHolder *code = wrapper->code;
 
-    CodeBuffer buffer = code->sectionById(0)->buffer();
+    CodeBuffer buffer = code->section_by_id(0)->buffer();
     return rb_str_new(
             reinterpret_cast<const char *>(buffer.data()),
             buffer.size()
@@ -179,7 +179,7 @@ struct OperandWrapper {
     Arch arch;
 };
 
-static VALUE build_register(const char *c_name, x86::Reg reg) {
+static VALUE build_register(const char *c_name, Reg reg) {
     OperandWrapper *wrapper = static_cast<OperandWrapper *>(xmalloc(sizeof(OperandWrapper)));
     wrapper->opnd = reg;
     wrapper->arch = Arch::kX64;
@@ -214,30 +214,30 @@ static VALUE operand_to_s(VALUE obj) {
     }
 
     String s;
-    Formatter::formatOperand(s, FormatFlags::kNone, emitter, arch, opnd);
+    Formatter::format_operand(s, FormatFlags::kNone, emitter, arch, opnd);
 
     return rb_str_new(s.data(), s.size());
 }
 
 static Label label_get(VALUE val) {
     Operand opnd = opnd_get(val);
-    if (!opnd.isLabel()) {
+    if (!opnd.is_label()) {
         rb_raise(rb_eTypeError, "operand is not label");
     }
     return opnd.as<Label>();
 }
 
-static x86::Reg x86_reg_get(VALUE val) {
+static Reg x86_reg_get(VALUE val) {
     Operand opnd = opnd_get(val);
-    if (!opnd.isReg()) {
+    if (!opnd.is_reg()) {
         rb_raise(rb_eTypeError, "operand is not reg");
     }
-    return opnd.as<x86::Reg>();
+    return opnd.as<Reg>();
 }
 
 static x86::Mem x86_mem_get(VALUE val) {
     Operand opnd = opnd_get(val);
-    if (!opnd.isMem()) {
+    if (!opnd.is_mem()) {
         rb_raise(rb_eTypeError, "operand is not mem");
     }
     return opnd.as<x86::Mem>();
@@ -246,8 +246,8 @@ static x86::Mem x86_mem_get(VALUE val) {
 static VALUE x86_ptr(VALUE _self, VALUE regv, VALUE offsetv, VALUE sizev) {
     OperandWrapper *wrapper = static_cast<OperandWrapper *>(xmalloc(sizeof(OperandWrapper)));
 
-    x86::Reg reg = x86_reg_get(regv);
-    if (!reg.isGp()) {
+    Reg reg = x86_reg_get(regv);
+    if (!reg.is_gp()) {
         rb_raise(rb_eAsmJITError, "reg must be Gp");
     }
     int32_t offset = NUM2INT(offsetv);
@@ -394,7 +394,7 @@ VALUE x86_assembler_new(VALUE self, VALUE code_holder) {
     TypedData_Get_Struct(code_holder, CodeHolderWrapper, &code_holder_type, code_wrapper);
 
     x86::Assembler *assembler = new x86::Assembler(code_wrapper->code);
-    assembler->addDiagnosticOptions(DiagnosticOptions::kValidateAssembler);
+    assembler->add_diagnostic_options(DiagnosticOptions::kValidateAssembler);
 
     wrapper->code_holder = code_holder;
     wrapper->emitter = assembler;
@@ -405,7 +405,7 @@ VALUE x86_assembler_new(VALUE self, VALUE code_holder) {
 VALUE base_emitter_new_label(VALUE self) {
     BaseEmitter *emitter = get_emitter(self);
 
-    Label label = emitter->newLabel();
+    Label label = emitter->new_label();
 
     OperandWrapper *opnd_wrapper = static_cast<OperandWrapper *>(xmalloc(sizeof(OperandWrapper)));
     opnd_wrapper->opnd = label;
@@ -420,8 +420,8 @@ VALUE base_emitter_bind(VALUE self, VALUE labelv) {
 
     Label label = label_get(labelv);
 
-    int err = emitter->bind(label);
-    if (err) {
+    Error err = emitter->bind(label);
+    if (err != Error::kOk) {
         rb_raise(rb_eAsmJITError, "error binding label");
     }
 
@@ -436,14 +436,14 @@ VALUE base_emitter_emit(int argc, VALUE* argv, VALUE self) {
 
     VALUE insn_name = argv[0];
     Check_Type(insn_name, T_STRING);
-    InstId inst_id = InstAPI::stringToInstId(emitter->arch(), RSTRING_PTR(insn_name), RSTRING_LEN(insn_name));
+    InstId inst_id = InstAPI::string_to_inst_id(emitter->arch(), RSTRING_PTR(insn_name), RSTRING_LEN(insn_name));
 
     Operand operands[6];
     for (int i = 0; i < argc - 1; i++) {
         operands[i] = opnd_get(argv[i + 1]);
     }
 
-    emitter->emitOpArray(inst_id, &operands[0], argc - 1);
+    emitter->emit_op_array(inst_id, &operands[0], argc - 1);
 
     return self;
 }
@@ -500,9 +500,9 @@ Init_asmjit(void)
     VALUE instructions = rb_ary_new();
 
     auto instid = x86::Inst::kIdNone;
-    while (x86::Inst::isDefinedId(instid)) {
+    while (x86::Inst::is_defined_id(instid)) {
         String str;
-        InstAPI::instIdToString(Arch::kX64, instid, str);
+        InstAPI::inst_id_to_string(Arch::kX64, instid, InstStringifyOptions::kNone, str);
 
         VALUE ruby_str = rb_str_new_cstr(str.data());
         rb_ary_push(instructions, ruby_str);

@@ -11,7 +11,7 @@ class TestAsmJIT < AsmJitTest
 
   def test_x86_instructions_defined
     instructions = AsmJIT::X86::INSTRUCTIONS
-    assert_equal 1663, instructions.size
+    assert_equal 1641, instructions.size
   end
 
   attr_reader :code

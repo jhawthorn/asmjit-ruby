@@ -3,16 +3,18 @@
 require "mkmf"
 
 Dir.chdir __dir__ do
+  asmjit_srcs = Dir["asmjit/asmjit/**/*.cpp"].reject { |f| f.end_with?("_test.cpp") }
+
   $srcs = [
     Dir["*.cc"],
-    Dir["asmjit/src/**/*.cpp"]
+    asmjit_srcs
   ].flatten.map { |f| File.basename f }
 
-  $VPATH.concat Dir["asmjit/src/**/"].map { |x| "$(srcdir)/#{x}" }
+  $VPATH.concat asmjit_srcs.map { |f| "$(srcdir)/#{File.dirname(f)}" }.uniq
 end
 
-$CXXFLAGS += " -std=c++11 "
-append_cppflags("-I$(srcdir)/asmjit/src")
+$CXXFLAGS += " -std=c++20 "
+append_cppflags("-I$(srcdir)/asmjit")
 append_cppflags("-DASMJIT_EMBED")
 
 create_makefile("asmjit/asmjit")
