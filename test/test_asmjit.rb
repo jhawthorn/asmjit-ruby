@@ -172,4 +172,13 @@ class TestAsmJIT < AsmJitTest
       end
     end
   end
+
+  def test_code_holder_keeps_logger_alive
+    code = AsmJIT::CodeHolder.new
+    code.logger = +""
+    GC.start
+
+    code.assembler.mov(:eax, 1)
+    assert_equal "mov eax, 1\n", code.logger
+  end
 end

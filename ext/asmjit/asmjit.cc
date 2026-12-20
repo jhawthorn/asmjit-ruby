@@ -56,10 +56,17 @@ void code_holder_free(void *data) {
     xfree(wrapper);
 }
 
+void code_holder_mark(void *data) {
+    CodeHolderWrapper *wrapper = static_cast<CodeHolderWrapper *>(data);
+    if (wrapper->logger) {
+        rb_gc_mark(wrapper->logger->obj);
+    }
+}
+
 static const rb_data_type_t code_holder_type = {
     .wrap_struct_name = "AsmJIT::CodeHolder",
     .function = {
-        .dmark = NULL,
+        .dmark = code_holder_mark,
         .dfree = code_holder_free,
         .dsize = NULL,
     },
