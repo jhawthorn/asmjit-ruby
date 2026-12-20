@@ -179,13 +179,16 @@ struct OperandWrapper {
     Arch arch;
 };
 
-static VALUE build_register(const char *c_name, Reg reg) {
+static VALUE wrap_operand(VALUE klass, const Operand &opnd) {
     OperandWrapper *wrapper = static_cast<OperandWrapper *>(xmalloc(sizeof(OperandWrapper)));
-    wrapper->opnd = reg;
+    wrapper->opnd = opnd;
     wrapper->arch = Arch::kX64;
+    return TypedData_Wrap_Struct(klass, &operand_type, wrapper);
+}
 
+static VALUE build_register(const char *c_name, Reg reg) {
     VALUE name = ID2SYM(rb_intern(c_name));
-    VALUE obj = TypedData_Wrap_Struct(cX86Reg, &operand_type, wrapper);
+    VALUE obj = wrap_operand(cX86Reg, reg);
     rb_iv_set(obj, "@name", name);
     return obj;
 }
@@ -244,8 +247,6 @@ static x86::Mem x86_mem_get(VALUE val) {
 }
 
 static VALUE x86_ptr(VALUE _self, VALUE regv, VALUE offsetv, VALUE sizev) {
-    OperandWrapper *wrapper = static_cast<OperandWrapper *>(xmalloc(sizeof(OperandWrapper)));
-
     Reg reg = x86_reg_get(regv);
     if (!reg.is_gp()) {
         rb_raise(rb_eAsmJITError, "reg must be Gp");
@@ -253,18 +254,14 @@ static VALUE x86_ptr(VALUE _self, VALUE regv, VALUE offsetv, VALUE sizev) {
     int32_t offset = NUM2INT(offsetv);
     uint32_t size = NUM2UINT(sizev);
     x86::Mem mem = x86::ptr(reg.as<x86::Gp>(), offset, size);
-    wrapper->opnd = mem;
 
-    VALUE obj = TypedData_Wrap_Struct(cX86Mem, &operand_type, wrapper);
-    return obj;
+    return wrap_operand(cX86Mem, mem);
 }
 
 static VALUE imm_new(VALUE _self, VALUE val) {
     Imm imm = Imm(NUM2LL(val));
 
-    OperandWrapper *wrapper = static_cast<OperandWrapper *>(xmalloc(sizeof(OperandWrapper)));
-    wrapper->opnd = imm;
-    return TypedData_Wrap_Struct(_self, &operand_type, wrapper);
+    return wrap_operand(_self, imm);
 }
 
 static VALUE build_registers_hash() {
@@ -407,10 +404,7 @@ VALUE base_emitter_new_label(VALUE self) {
 
     Label label = emitter->new_label();
 
-    OperandWrapper *opnd_wrapper = static_cast<OperandWrapper *>(xmalloc(sizeof(OperandWrapper)));
-    opnd_wrapper->opnd = label;
-
-    VALUE obj = TypedData_Wrap_Struct(cLabel, &operand_type, opnd_wrapper);
+    VALUE obj = wrap_operand(cLabel, label);
     rb_iv_set(obj, "@emitter", self);
     return obj;
 }
